@@ -253,6 +253,47 @@ proxy-pass JWT  ──►  缓存 proxy_pass.json
 
 ---
 
+
+
+---
+
+## GitHub Release（多平台）
+
+仓库已配置 GitHub Actions：推送版本标签后自动交叉编译并发布 Release。
+
+### 触发方式
+
+**方式 A：打 tag 发布**
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+**方式 B：Actions 手动运行**
+
+1. GitHub → Actions → **Release**
+2. Run workflow
+3. 填写 tag，例如 `v0.1.0`，并勾选 publish
+
+### 产物平台
+
+| 平台 | 架构 |
+|------|------|
+| Windows | amd64, arm64 |
+| Linux | amd64, arm64, 386 |
+| macOS | amd64, arm64 |
+| FreeBSD | amd64 |
+
+产物命名示例：
+
+```text
+firefox-vpn-proxy_v0.1.0_windows_amd64.exe
+firefox-vpn-proxy_v0.1.0_linux_amd64
+firefox-vpn-proxy_v0.1.0_darwin_arm64
+SHA256SUMS.txt
+```
+
 ## 常见问题
 
 ### 1) 登录后跳到购买页？

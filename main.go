@@ -48,6 +48,9 @@ const (
 )
 
 var (
+	version = "dev"
+	commit  = "none"
+
 	errProxyHTTP2Unavailable = errors.New("proxy did not negotiate HTTP/2")
 	errNoUsableProxySession  = errors.New("no usable upstream proxy session")
 	errUnsupportedAddrType   = errors.New("unsupported SOCKS address type")
@@ -56,7 +59,7 @@ var (
 func main() {
 	flag.Usage = func() {
 		out := flag.CommandLine.Output()
-		fmt.Fprintln(out, "Firefox VPN local SOCKS5 proxy")
+		fmt.Fprintf(out, "Firefox VPN local SOCKS5 proxy (%s, commit %s)\n", version, commit)
 		fmt.Fprintln(out)
 		fmt.Fprintln(out, "Usage:")
 		fmt.Fprintln(out, "  firefox-vpn-proxy [flags]")

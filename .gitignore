@@ -2,6 +2,8 @@
 *.exe
 *.test
 *.out
+dist/
+build/
 
 # Runtime secrets / session
 tokens.json

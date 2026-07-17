@@ -1,0 +1,26 @@
+# Build
+*.exe
+*.test
+*.out
+
+# Runtime secrets / session
+tokens.json
+proxy_pass.json
+*.token
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Temp
+_*.py
+_*.go.txt
+_moz_*
+gen_*.py
+patch_*.py
+write_*.py
+fix_*.py
+tmp_*.py

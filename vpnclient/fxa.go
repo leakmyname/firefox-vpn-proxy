@@ -195,13 +195,47 @@ func FxaOAuthToken(sessionToken string) (*TokenResponse, error) {
         if err := json.Unmarshal(data, &tok); err != nil {
                 return nil, fmt.Errorf("parsing oauth token response: %w", err)
         }
+        tok.ClientID = firefoxClientID
         return &tok, nil
 }
 
 // FxaRefreshToken refreshes an FxA OAuth access token.
-func FxaRefreshToken(refreshToken string) (*TokenResponse, error) {
+func FxaRefreshToken(refreshToken string, preferredClientID ...string) (*TokenResponse, error) {
+        candidates := refreshClientIDCandidates(preferredClientID...)
+        var lastErr error
+        for _, clientID := range candidates {
+                tok, err := refreshTokenWithClient(refreshToken, clientID)
+                if err == nil {
+                        tok.ClientID = clientID
+                        return tok, nil
+                }
+                lastErr = err
+        }
+        return nil, lastErr
+}
+
+func refreshClientIDCandidates(preferred ...string) []string {
+        candidates := append([]string{}, preferred...)
+        candidates = append(candidates, fxaOAuthClientID, firefoxClientID)
+        var unique []string
+        seen := make(map[string]struct{})
+        for _, clientID := range candidates {
+                clientID = strings.TrimSpace(clientID)
+                if clientID == "" {
+                        continue
+                }
+                if _, ok := seen[clientID]; ok {
+                        continue
+                }
+                seen[clientID] = struct{}{}
+                unique = append(unique, clientID)
+        }
+        return unique
+}
+
+func refreshTokenWithClient(refreshToken, clientID string) (*TokenResponse, error) {
         body := map[string]interface{}{
-                "client_id":     firefoxClientID,
+                "client_id":     clientID,
                 "grant_type":    "refresh_token",
                 "refresh_token": refreshToken,
                 "scope":         oauthScope,

@@ -9,8 +9,18 @@ import (
 const remoteSettingsURL = "https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/vpn-serverlist/records"
 
 type Server struct {
-        Hostname string `json:"hostname"`
-        Port     int    `json:"port"`
+        Hostname    string     `json:"hostname"`
+        Port        int        `json:"port"`
+        Quarantined bool       `json:"quarantined"`
+        Protocols   []Protocol `json:"protocols"`
+}
+
+type Protocol struct {
+        Name           string `json:"name"`
+        Scheme         string `json:"scheme"`
+        Host           string `json:"host"`
+        Port           int    `json:"port"`
+        TemplateString string `json:"templateString"`
 }
 
 type City struct {
@@ -23,6 +33,7 @@ type Country struct {
         Name   string `json:"name"`
         Code   string `json:"code"`
         Cities []City `json:"cities"`
+        Locked bool   `json:"locked"`
 }
 
 type remoteSettingsResponse struct {

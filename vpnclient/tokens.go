@@ -16,6 +16,7 @@ const tokenFileName = "tokens.json"
 type SavedTokens struct {
         AccessToken  string    `json:"access_token"`
         RefreshToken string    `json:"refresh_token,omitempty"`
+        ClientID     string    `json:"client_id,omitempty"`
         Scope        string    `json:"scope,omitempty"`
         TokenType    string    `json:"token_type,omitempty"`
         ExpiresIn    int       `json:"expires_in,omitempty"`
@@ -26,6 +27,7 @@ type SavedTokens struct {
 type TokenResponse struct {
         AccessToken  string `json:"access_token"`
         RefreshToken string `json:"refresh_token,omitempty"`
+        ClientID     string `json:"client_id,omitempty"`
         ExpiresIn    int    `json:"expires_in,omitempty"`
         Scope        string `json:"scope,omitempty"`
         TokenType    string `json:"token_type,omitempty"`
@@ -58,6 +60,7 @@ func SaveTokens(tok *TokenResponse) error {
         saved := SavedTokens{
                 AccessToken:  tok.AccessToken,
                 RefreshToken: tok.RefreshToken,
+                ClientID:     tok.ClientID,
                 Scope:        tok.Scope,
                 TokenType:    tok.TokenType,
                 ExpiresIn:    tok.ExpiresIn,

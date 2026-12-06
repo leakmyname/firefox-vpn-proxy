@@ -11,11 +11,11 @@ import (
 
 // ProxyEndpoint is a selectable upstream CONNECT proxy.
 type ProxyEndpoint struct {
-	HostPort string
-	Country  string
+	HostPort    string
+	Country     string
 	CountryCode string
-	City     string
-	Latency  time.Duration
+	City        string
+	Latency     time.Duration
 }
 
 // FilterCountries keeps countries matching code or name substring (case-insensitive).
@@ -68,6 +68,59 @@ func ListEndpoints(countries []Country) []ProxyEndpoint {
 		}
 	}
 	return out
+}
+
+// ListAvailableEndpoints returns non-quarantined CONNECT endpoints from
+// locations available to the current account. Locked locations require a paid
+// subscription and are excluded.
+func ListAvailableEndpoints(countries []Country) []ProxyEndpoint {
+	var out []ProxyEndpoint
+	for _, c := range countries {
+		if c.Locked {
+			continue
+		}
+		for _, city := range c.Cities {
+			for _, srv := range city.Servers {
+				if srv.Quarantined {
+					continue
+				}
+				host, port, ok := connectTarget(srv)
+				if !ok {
+					continue
+				}
+				out = append(out, ProxyEndpoint{
+					HostPort:    fmt.Sprintf("%s:%d", host, port),
+					Country:     c.Name,
+					CountryCode: c.Code,
+					City:        city.Name,
+				})
+			}
+		}
+	}
+	return out
+}
+
+func connectTarget(srv Server) (string, int, bool) {
+	if len(srv.Protocols) == 0 {
+		return srv.Hostname, srv.Port, srv.Hostname != "" && srv.Port > 0
+	}
+	for _, protocol := range srv.Protocols {
+		if protocol.Name != "connect" {
+			continue
+		}
+		host := protocol.Host
+		if host == "" {
+			host = srv.Hostname
+		}
+		port := protocol.Port
+		if port == 0 {
+			port = srv.Port
+		}
+		if host != "" && port > 0 {
+			return host, port, true
+		}
+	}
+	return "", 0, false
 }
 
 // ProbeLatency TCP-dials each endpoint and records RTT. Failed endpoints get Latency < 0.

@@ -150,6 +150,7 @@ func BrowserLogin(guardianEndpoint string) (*BrowserAuthResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	tok.ClientID = fxaOAuthClientID
 	return &BrowserAuthResult{Token: tok}, nil
 }
 

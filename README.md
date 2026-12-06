@@ -22,6 +22,7 @@
   - `tokens.json`：OAuth / session
   - `proxy_pass.json`：proxy-pass JWT（过期前可复用）
 - 支持 `-api-proxy`：仅用于 Guardian/FxA API 出口（解决 `HTTP 451 unavailable_in_region`）
+- 支持 `-subscription`：作为 HTTP 服务向 Mihomo 动态提供所有可用节点的 proxy-provider
 
 ---
 
@@ -199,11 +200,64 @@ guardian returned HTTP 451: {"error":"unavailable_in_region"}
 
 ---
 
+## Mihomo 动态订阅
+
+`-subscription` 模式不会监听 SOCKS5，而是启动一个 HTTP 服务。每次请求
+`/proxies.yaml` 都会重新申请 proxy-pass、刷新节点列表，并返回包含最新
+`Proxy-Authorization` 的 Mihomo YAML。
+
+```bash
+./firefox-vpn-proxy \
+  -subscription 127.0.0.1:18080 \
+  -api-proxy http://127.0.0.1:7893
+```
+
+启动后订阅地址为：
+
+```text
+http://127.0.0.1:18080/proxies.yaml
+```
+
+Mihomo 配置示例：
+
+```yaml
+proxy-providers:
+  firefox-vpn:
+    type: http
+    url: http://127.0.0.1:18080/proxies.yaml
+    interval: 300
+    path: ./providers/firefox-vpn.yaml
+    health-check:
+      enable: true
+      interval: 300
+      url: https://www.gstatic.com/generate_204
+
+proxy-groups:
+  - name: PROXY
+    type: select
+    use:
+      - firefox-vpn
+
+rules:
+  - MATCH,PROXY
+```
+
+说明：
+
+- 返回内容包含所有当前账号可用、未隔离且支持 CONNECT 的节点。
+- 每次 HTTP 请求都会生成新的 proxy-pass；建议 Mihomo 的 `interval` 设置为 300 秒。
+- 订阅响应包含真实 Bearer token，服务默认应只监听 `127.0.0.1`。
+- 如果 Mihomo 需要固定国家，可在 proxy-provider 中使用 `filter`，例如
+  `filter: firefox-vpn-us`。
+
+---
+
 ## 全部参数
 
 | 参数 | 默认 | 说明 |
 |------|------|------|
 | `-listen` | `127.0.0.1:1080` | 本地 SOCKS5 监听地址 |
+| `-subscription` | | Mihomo 订阅 HTTP 地址；设置后不再启动 SOCKS5 |
 | `-login` | false | 强制浏览器重新授权 |
 | `-password-login` | false | 邮箱密码登录 |
 | `-session-token` | | 直接使用已有 token |

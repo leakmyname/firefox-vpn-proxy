@@ -74,6 +74,7 @@ func main() {
 	guardianFlag := flag.String("guardian", vpnclient.GuardianEndpointDefault, "Guardian API endpoint")
 	apiProxyFlag := flag.String("api-proxy", "", "Outbound proxy for Guardian/FxA API calls (http://host:port or socks5://host:port). Use when local IP is geo-blocked (HTTP 451 unavailable_in_region)")
 	listenFlag := flag.String("listen", "127.0.0.1:1080", "Local SOCKS5 listen address")
+	subscriptionFlag := flag.String("subscription", "", "Serve a dynamic Mihomo proxy-provider YAML on this HTTP address instead of starting SOCKS5")
 	loginFlag := flag.Bool("login", false, "Force fresh browser login (ignore saved session)")
 	passwordLoginFlag := flag.Bool("password-login", false, "Use email/password login instead of browser auth")
 	sessionTokenFlag := flag.String("session-token", "", "Use an existing Guardian session/OAuth token directly")
@@ -110,7 +111,7 @@ func main() {
 		proto = "tcp"
 	}
 
-	needServerList := strings.TrimSpace(*proxyFlag) == "" || *printInfoFlag || *listCountriesFlag || *fastestFlag || strings.TrimSpace(*countryFlag) != ""
+	needServerList := strings.TrimSpace(*subscriptionFlag) != "" || strings.TrimSpace(*proxyFlag) == "" || *printInfoFlag || *listCountriesFlag || *fastestFlag || strings.TrimSpace(*countryFlag) != ""
 	runtimeAuth, tokenSource, countries := prepareInputs(
 		*loginFlag,
 		*passwordLoginFlag,
@@ -131,6 +132,13 @@ func main() {
 		fmt.Println("Code\tCountry\tServers")
 		for _, line := range vpnclient.CountrySummary(countries) {
 			fmt.Println(line)
+		}
+		return
+	}
+	if strings.TrimSpace(*subscriptionFlag) != "" {
+		if err := runSubscriptionServer(strings.TrimSpace(*subscriptionFlag), *guardianFlag, runtimeAuth); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: subscription server: %v\n", err)
+			os.Exit(1)
 		}
 		return
 	}
@@ -262,7 +270,7 @@ func obtainSession(forceLogin, passwordLogin bool, guardian string) (*vpnclient.
 		if err == nil && saved.AccessToken != "" {
 			if saved.RefreshToken != "" {
 				fmt.Print("Refreshing OAuth token... ")
-				token, err := vpnclient.FxaRefreshToken(saved.RefreshToken)
+				token, err := vpnclient.FxaRefreshToken(saved.RefreshToken, saved.ClientID)
 				if err != nil {
 					fmt.Printf("failed: %v\n", err)
 					fmt.Fprintln(os.Stderr, "Falling back to saved access token / re-login.")
@@ -275,6 +283,7 @@ func obtainSession(forceLogin, passwordLogin bool, guardian string) (*vpnclient.
 			return &vpnclient.TokenResponse{
 				AccessToken:  saved.AccessToken,
 				RefreshToken: saved.RefreshToken,
+				ClientID:     saved.ClientID,
 				ExpiresIn:    saved.ExpiresIn,
 				Scope:        saved.Scope,
 				TokenType:    saved.TokenType,
@@ -383,7 +392,6 @@ func printRuntimeInfo(guardian, accessToken string, pass *vpnclient.ProxyPassInf
 	vpnclient.PrintServerList(countries)
 }
 
-
 func loadOrFetchProxyPass(guardian, accessToken string, useCache bool, lead time.Duration, selectedProxy, selectedCountry string) (*vpnclient.ProxyPassInfo, string, error) {
 	if useCache {
 		if pass, saved, err := vpnclient.LoadUsableProxyPass(lead); err == nil {
@@ -391,15 +399,7 @@ func loadOrFetchProxyPass(guardian, accessToken string, useCache bool, lead time
 			return pass, "cache " + vpnclient.ProxyPassFilePath(), nil
 		}
 	}
-	pass, err := vpnclient.FetchProxyPass(guardian, accessToken)
-	if errors.Is(err, vpnclient.ErrNotEntitled) {
-		fmt.Println("Account is not activated with Guardian; activating...")
-		if _, activateErr := vpnclient.ActivateAccount(guardian, accessToken); activateErr != nil {
-			return nil, "", activateErr
-		}
-		fmt.Println("Account activated; retrying proxy pass...")
-		pass, err = vpnclient.FetchProxyPass(guardian, accessToken)
-	}
+	pass, err := fetchFreshProxyPass(guardian, accessToken)
 	if err != nil {
 		return nil, "", err
 	}
@@ -409,6 +409,22 @@ func loadOrFetchProxyPass(guardian, accessToken string, useCache bool, lead time
 		fmt.Printf("Saved proxy pass to %s (reusable without API proxy until %s)\n", vpnclient.ProxyPassFilePath(), pass.ExpiresAt().UTC().Format(time.RFC3339))
 	}
 	return pass, "guardian fetch", nil
+}
+
+func fetchFreshProxyPass(guardian, accessToken string) (*vpnclient.ProxyPassInfo, error) {
+	pass, err := vpnclient.FetchProxyPass(guardian, accessToken)
+	if errors.Is(err, vpnclient.ErrNotEntitled) {
+		fmt.Println("Account is not activated with Guardian; activating...")
+		if _, activateErr := vpnclient.ActivateAccount(guardian, accessToken); activateErr != nil {
+			return nil, activateErr
+		}
+		fmt.Println("Account activated; retrying proxy pass...")
+		pass, err = vpnclient.FetchProxyPass(guardian, accessToken)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return pass, nil
 }
 
 func firstNonEmpty(values ...string) string {
@@ -1027,7 +1043,7 @@ func (c *proxyController) ensureOAuthToken() (*runtimeAuth, error) {
 		return nil, fmt.Errorf("no refresh token available for background renewal")
 	}
 
-	token, err := vpnclient.FxaRefreshToken(auth.Token.RefreshToken)
+	token, err := vpnclient.FxaRefreshToken(auth.Token.RefreshToken, auth.Token.ClientID)
 	if err != nil {
 		return nil, err
 	}

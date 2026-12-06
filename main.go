@@ -392,6 +392,14 @@ func loadOrFetchProxyPass(guardian, accessToken string, useCache bool, lead time
 		}
 	}
 	pass, err := vpnclient.FetchProxyPass(guardian, accessToken)
+	if errors.Is(err, vpnclient.ErrNotEntitled) {
+		fmt.Println("Account is not activated with Guardian; activating...")
+		if _, activateErr := vpnclient.ActivateAccount(guardian, accessToken); activateErr != nil {
+			return nil, "", activateErr
+		}
+		fmt.Println("Account activated; retrying proxy pass...")
+		pass, err = vpnclient.FetchProxyPass(guardian, accessToken)
+	}
 	if err != nil {
 		return nil, "", err
 	}

@@ -1,6 +1,7 @@
 package vpnclient
 
 import (
+	"errors"
         "encoding/base64"
         "encoding/json"
         "fmt"
@@ -11,6 +12,8 @@ import (
 )
 
 const GuardianEndpointDefault = "https://vpn.mozilla.org"
+
+var ErrNotEntitled = errors.New("account is not entitled to the proxy service")
 
 type ProxyPassClaims struct {
         Sub string `json:"sub"`
@@ -71,6 +74,9 @@ func FetchProxyPass(endpoint, accessToken string) (*ProxyPassInfo, error) {
         if resp.StatusCode == http.StatusTooManyRequests {
                 return nil, fmt.Errorf("quota exceeded (HTTP 429): %s", string(body))
         }
+        if resp.StatusCode == http.StatusForbidden {
+                return nil, fmt.Errorf("%w: guardian returned HTTP 403: %s", ErrNotEntitled, string(body))
+        }
         if resp.StatusCode == http.StatusUnavailableForLegalReasons || strings.Contains(string(body), "unavailable_in_region") {
                 return nil, fmt.Errorf("guardian geo-blocked this network (HTTP %d unavailable_in_region). Your current public IP cannot mint FPN proxy-pass tokens. Re-run with allowed egress, e.g. -api-proxy http://127.0.0.1:7890 or socks5://127.0.0.1:1080. Body: %s", resp.StatusCode, string(body))
         }
@@ -98,6 +104,41 @@ func FetchProxyPass(endpoint, accessToken string) (*ProxyPassInfo, error) {
                 QuotaLeft:  resp.Header.Get("X-Quota-Remaining"),
                 QuotaReset: resp.Header.Get("X-Quota-Reset"),
         }, nil
+}
+
+func ActivateAccount(endpoint, accessToken string) (*Entitlement, error) {
+        if endpoint == "" {
+                endpoint = GuardianEndpointDefault
+        }
+        url := strings.TrimRight(endpoint, "/") + "/api/v1/fpn/activate"
+
+        req, err := http.NewRequest(http.MethodPost, url, nil)
+        if err != nil {
+                return nil, err
+        }
+        req.Header.Set("Authorization", "Bearer "+accessToken)
+        req.Header.Set("Content-Type", "application/json")
+        req.Header.Set("User-Agent", defaultUserAgent)
+
+        resp, err := HTTPClient().Do(req)
+        if err != nil {
+                return nil, fmt.Errorf("guardian activation failed: %w", err)
+        }
+        defer resp.Body.Close()
+
+        body, err := io.ReadAll(resp.Body)
+        if err != nil {
+                return nil, fmt.Errorf("reading guardian activation response: %w", err)
+        }
+        if resp.StatusCode != http.StatusOK {
+                return nil, fmt.Errorf("guardian activation returned HTTP %d: %s", resp.StatusCode, string(body))
+        }
+
+        var entitlement Entitlement
+        if err := json.Unmarshal(body, &entitlement); err != nil {
+                return nil, fmt.Errorf("parsing entitlement: %w", err)
+        }
+        return &entitlement, nil
 }
 
 func FetchUserInfo(endpoint, accessToken string) (*Entitlement, error) {

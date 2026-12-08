@@ -31,6 +31,7 @@ type TokenResponse struct {
         ExpiresIn    int    `json:"expires_in,omitempty"`
         Scope        string `json:"scope,omitempty"`
         TokenType    string `json:"token_type,omitempty"`
+        ObtainedAt   time.Time `json:"-"`
 }
 
 func TokenFilePath() string {
@@ -57,6 +58,10 @@ func SaveTokens(tok *TokenResponse) error {
         if tok == nil {
                 return fmt.Errorf("nil token")
         }
+        obtainedAt := tok.ObtainedAt
+        if obtainedAt.IsZero() {
+                obtainedAt = time.Now().UTC()
+        }
         saved := SavedTokens{
                 AccessToken:  tok.AccessToken,
                 RefreshToken: tok.RefreshToken,
@@ -64,7 +69,7 @@ func SaveTokens(tok *TokenResponse) error {
                 Scope:        tok.Scope,
                 TokenType:    tok.TokenType,
                 ExpiresIn:    tok.ExpiresIn,
-                ObtainedAt:   time.Now().UTC(),
+                ObtainedAt:   obtainedAt,
         }
         data, err := json.MarshalIndent(saved, "", "  ")
         if err != nil {

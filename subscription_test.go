@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"firefox-vpn-proxy/vpnclient"
 
@@ -85,5 +86,19 @@ func TestBuildMihomoProxyProviderUsesConnectProtocolTarget(t *testing.T) {
 	}
 	if got := provider.Proxies[0].Port; got != 2499 {
 		t.Fatalf("port = %d", got)
+	}
+}
+
+func TestAccessTokenValidityUsesOriginalObtainedAt(t *testing.T) {
+	now := time.Now()
+	auth := &runtimeAuth{
+		Token: &vpnclient.TokenResponse{
+			AccessToken: "test-access-token",
+			ExpiresIn:   86399,
+		},
+		ObtainedAt: now.Add(-25 * time.Hour),
+	}
+	if auth.accessTokenValid(now) {
+		t.Fatal("token from yesterday is still considered valid")
 	}
 }

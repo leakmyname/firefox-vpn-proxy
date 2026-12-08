@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,11 +35,14 @@ type subscriptionServer struct {
 	mu       sync.Mutex
 }
 
+const subscriptionTokenRefreshInterval = time.Minute
+
 func runSubscriptionServer(listenAddr, guardian string, auth *runtimeAuth) error {
 	server := &subscriptionServer{
 		guardian: guardian,
 		auth:     auth,
 	}
+	go server.runTokenRefreshLoop()
 
 	mux := http.NewServeMux()
 	mux.Handle("/proxies.yaml", server)
@@ -59,6 +63,20 @@ func runSubscriptionServer(listenAddr, guardian string, auth *runtimeAuth) error
 		return err
 	}
 	return nil
+}
+
+func (s *subscriptionServer) runTokenRefreshLoop() {
+	ticker := time.NewTicker(subscriptionTokenRefreshInterval)
+	defer ticker.Stop()
+
+	for range ticker.C {
+		s.mu.Lock()
+		_, err := s.currentAccessToken()
+		s.mu.Unlock()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "OAuth token background refresh failed: %v\n", err)
+		}
+	}
 }
 
 func (s *subscriptionServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -127,10 +145,10 @@ func (s *subscriptionServer) currentAccessToken() (string, error) {
 	}
 	s.auth = &runtimeAuth{
 		Token:      token,
-		ObtainedAt: time.Now(),
+		ObtainedAt: token.ObtainedAt,
 	}
 	if err := vpnclient.SaveTokens(token); err != nil {
-		return "", fmt.Errorf("save refreshed token: %w", err)
+		fmt.Fprintf(os.Stderr, "Warning: could not save refreshed token: %v\n", err)
 	}
 	return token.AccessToken, nil
 }

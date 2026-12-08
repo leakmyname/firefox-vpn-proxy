@@ -232,17 +232,21 @@ func main() {
 func prepareInputs(forceLogin, passwordLogin bool, sessionToken string, needServerList bool, guardian string) (*runtimeAuth, string, []vpnclient.Country) {
 	var token *vpnclient.TokenResponse
 	var tokenSource string
+	var obtainedAt time.Time
 
 	switch {
 	case sessionToken != "":
+		now := time.Now()
 		fmt.Println("Using provided session token")
 		token = &vpnclient.TokenResponse{
 			AccessToken: sessionToken,
 			TokenType:   "bearer",
 		}
+		token.ObtainedAt = now
+		obtainedAt = now
 		tokenSource = "session-token flag"
 	default:
-		token, tokenSource = obtainSession(forceLogin, passwordLogin, guardian)
+		token, tokenSource, obtainedAt = obtainSession(forceLogin, passwordLogin, guardian)
 	}
 
 	if err := vpnclient.SaveTokens(token); err != nil {
@@ -260,11 +264,11 @@ func prepareInputs(forceLogin, passwordLogin bool, sessionToken string, needServ
 
 	return &runtimeAuth{
 		Token:      token,
-		ObtainedAt: time.Now(),
+		ObtainedAt: obtainedAt,
 	}, tokenSource, countries
 }
 
-func obtainSession(forceLogin, passwordLogin bool, guardian string) (*vpnclient.TokenResponse, string) {
+func obtainSession(forceLogin, passwordLogin bool, guardian string) (*vpnclient.TokenResponse, string, time.Time) {
 	if !forceLogin {
 		saved, err := vpnclient.LoadTokens()
 		if err == nil && saved.AccessToken != "" {
@@ -276,7 +280,8 @@ func obtainSession(forceLogin, passwordLogin bool, guardian string) (*vpnclient.
 					fmt.Fprintln(os.Stderr, "Falling back to saved access token / re-login.")
 				} else {
 					fmt.Println("OK")
-					return token, "refresh token"
+					token.ObtainedAt = time.Now()
+					return token, "refresh token", token.ObtainedAt
 				}
 			}
 			fmt.Println("Using saved session token")
@@ -287,7 +292,8 @@ func obtainSession(forceLogin, passwordLogin bool, guardian string) (*vpnclient.
 				ExpiresIn:    saved.ExpiresIn,
 				Scope:        saved.Scope,
 				TokenType:    saved.TokenType,
-			}, "saved session"
+				ObtainedAt:   saved.ObtainedAt,
+			}, "saved session", saved.ObtainedAt
 		}
 	}
 
@@ -308,7 +314,8 @@ func obtainSession(forceLogin, passwordLogin bool, guardian string) (*vpnclient.
 			os.Exit(1)
 		}
 		fmt.Println("OK")
-		return token, "password login"
+		token.ObtainedAt = time.Now()
+		return token, "password login", token.ObtainedAt
 	}
 
 	fmt.Println("Starting browser authorization...")
@@ -322,7 +329,8 @@ func obtainSession(forceLogin, passwordLogin bool, guardian string) (*vpnclient.
 		fmt.Fprintln(os.Stderr, "Browser authorization returned empty token")
 		os.Exit(1)
 	}
-	return result.Token, "browser login"
+	result.Token.ObtainedAt = time.Now()
+	return result.Token, "browser login", result.Token.ObtainedAt
 }
 
 func promptCredentials() (string, string) {
@@ -1050,7 +1058,7 @@ func (c *proxyController) ensureOAuthToken() (*runtimeAuth, error) {
 
 	refreshed := &runtimeAuth{
 		Token:      token,
-		ObtainedAt: now,
+		ObtainedAt: token.ObtainedAt,
 	}
 	if err := vpnclient.SaveTokens(token); err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: could not save refreshed tokens: %v\n", err)

@@ -196,6 +196,7 @@ func FxaOAuthToken(sessionToken string) (*TokenResponse, error) {
                 return nil, fmt.Errorf("parsing oauth token response: %w", err)
         }
         tok.ClientID = firefoxClientID
+        tok.ObtainedAt = time.Now()
         return &tok, nil
 }
 
@@ -207,6 +208,7 @@ func FxaRefreshToken(refreshToken string, preferredClientID ...string) (*TokenRe
                 tok, err := refreshTokenWithClient(refreshToken, clientID)
                 if err == nil {
                         tok.ClientID = clientID
+                        tok.ObtainedAt = time.Now()
                         return tok, nil
                 }
                 lastErr = err

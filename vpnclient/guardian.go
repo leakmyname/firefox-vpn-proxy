@@ -15,6 +15,8 @@ const GuardianEndpointDefault = "https://vpn.mozilla.org"
 
 var ErrNotEntitled = errors.New("account is not entitled to the proxy service")
 
+var ErrUnauthorized = errors.New("guardian rejected the access token")
+
 type ProxyPassClaims struct {
         Sub string `json:"sub"`
         Aud string `json:"aud"`
@@ -73,6 +75,9 @@ func FetchProxyPass(endpoint, accessToken string) (*ProxyPassInfo, error) {
 
         if resp.StatusCode == http.StatusTooManyRequests {
                 return nil, fmt.Errorf("quota exceeded (HTTP 429): %s", string(body))
+        }
+        if resp.StatusCode == http.StatusUnauthorized {
+                return nil, fmt.Errorf("%w: guardian returned HTTP 401: %s", ErrUnauthorized, string(body))
         }
         if resp.StatusCode == http.StatusForbidden {
                 return nil, fmt.Errorf("%w: guardian returned HTTP 403: %s", ErrNotEntitled, string(body))

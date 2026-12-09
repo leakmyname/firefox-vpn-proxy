@@ -33,6 +33,10 @@ type subscriptionServer struct {
 	guardian string
 	auth     *runtimeAuth
 	mu       sync.Mutex
+
+	fetchPassFunc    func(string, string) (*vpnclient.ProxyPassInfo, error)
+	refreshTokenFunc func(string, string) (*vpnclient.TokenResponse, error)
+	serverListFunc   func() ([]vpnclient.Country, error)
 }
 
 const subscriptionTokenRefreshInterval = time.Minute
@@ -94,12 +98,27 @@ func (s *subscriptionServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not refresh Firefox account token: "+err.Error(), http.StatusBadGateway)
 		return
 	}
-	pass, err := fetchFreshProxyPass(s.guardian, accessToken)
+	fetchPass := s.fetchPassFunc
+	if fetchPass == nil {
+		fetchPass = fetchFreshProxyPass
+	}
+	pass, err := fetchPass(s.guardian, accessToken)
+	if errors.Is(err, vpnclient.ErrUnauthorized) {
+		fmt.Fprintln(os.Stderr, "Guardian rejected the access token; forcing OAuth refresh and retrying")
+		accessToken, err = s.refreshAccessToken()
+		if err == nil {
+			pass, err = fetchPass(s.guardian, accessToken)
+		}
+	}
 	if err != nil {
 		http.Error(w, "could not refresh proxy pass: "+err.Error(), http.StatusBadGateway)
 		return
 	}
-	countries, err := vpnclient.FetchServerList()
+	fetchServerList := s.serverListFunc
+	if fetchServerList == nil {
+		fetchServerList = vpnclient.FetchServerList
+	}
+	countries, err := fetchServerList()
 	if err != nil {
 		http.Error(w, "could not refresh server list: "+err.Error(), http.StatusBadGateway)
 		return
@@ -135,11 +154,21 @@ func (s *subscriptionServer) currentAccessToken() (string, error) {
 	if s.auth.accessTokenValid(time.Now()) {
 		return s.auth.Token.AccessToken, nil
 	}
+	return s.refreshAccessToken()
+}
+
+func (s *subscriptionServer) refreshAccessToken() (string, error) {
 	if s.auth.Token.RefreshToken == "" {
 		return "", errors.New("access token expired and no refresh token is available")
 	}
 
-	token, err := vpnclient.FxaRefreshToken(s.auth.Token.RefreshToken, s.auth.Token.ClientID)
+	refreshToken := s.refreshTokenFunc
+	if refreshToken == nil {
+		refreshToken = func(refreshToken, clientID string) (*vpnclient.TokenResponse, error) {
+			return vpnclient.FxaRefreshToken(refreshToken, clientID)
+		}
+	}
+	token, err := refreshToken(s.auth.Token.RefreshToken, s.auth.Token.ClientID)
 	if err != nil {
 		return "", err
 	}

@@ -1,6 +1,10 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -100,5 +104,91 @@ func TestAccessTokenValidityUsesOriginalObtainedAt(t *testing.T) {
 	}
 	if auth.accessTokenValid(now) {
 		t.Fatal("token from yesterday is still considered valid")
+	}
+}
+
+func TestSubscriptionForcesRefreshOnGuardianUnauthorized(t *testing.T) {
+	dir := t.TempDir()
+	oldWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := os.Chdir(oldWd); err != nil {
+			t.Fatal(err)
+		}
+	}()
+
+	auth := &runtimeAuth{
+		Token: &vpnclient.TokenResponse{
+			AccessToken:  "stale-access-token",
+			RefreshToken: "valid-refresh-token",
+			ClientID:     "test-client",
+			ExpiresIn:    3600,
+			ObtainedAt:   time.Now(),
+		},
+		ObtainedAt: time.Now(),
+	}
+	fetchCalls := 0
+	refreshCalls := 0
+	server := &subscriptionServer{
+		guardian: "https://guardian.example.test",
+		auth:     auth,
+		fetchPassFunc: func(_, accessToken string) (*vpnclient.ProxyPassInfo, error) {
+			fetchCalls++
+			if accessToken == "stale-access-token" {
+				return nil, vpnclient.ErrUnauthorized
+			}
+			return &vpnclient.ProxyPassInfo{RawToken: "new-proxy-pass"}, nil
+		},
+		refreshTokenFunc: func(refreshToken, clientID string) (*vpnclient.TokenResponse, error) {
+			refreshCalls++
+			if refreshToken != "valid-refresh-token" || clientID != "test-client" {
+				t.Fatalf("bad refresh input: %q %q", refreshToken, clientID)
+			}
+			return &vpnclient.TokenResponse{
+				AccessToken:  "fresh-access-token",
+				RefreshToken: "valid-refresh-token",
+				ClientID:     "test-client",
+				ExpiresIn:    3600,
+				ObtainedAt:   time.Now(),
+			}, nil
+		},
+		serverListFunc: func() ([]vpnclient.Country, error) {
+			return []vpnclient.Country{{
+				Name: "United States",
+				Code: "US",
+				Cities: []vpnclient.City{{
+					Name: "Los Angeles",
+					Servers: []vpnclient.Server{{
+						Hostname: "us.example.test",
+						Port:     2499,
+					}},
+				}},
+			}}, nil
+		},
+	}
+
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/proxies.yaml", nil)
+	server.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d body = %q", recorder.Code, recorder.Body.String())
+	}
+	if fetchCalls != 2 || refreshCalls != 1 {
+		t.Fatalf("fetchCalls=%d refreshCalls=%d, want 2 and 1", fetchCalls, refreshCalls)
+	}
+	if server.auth.Token.AccessToken != "fresh-access-token" {
+		t.Fatalf("auth was not refreshed: %q", server.auth.Token.AccessToken)
+	}
+	if !strings.Contains(recorder.Body.String(), "Bearer new-proxy-pass") {
+		t.Fatal("response does not contain the retried proxy pass")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "tokens.json")); err != nil {
+		t.Fatal(err)
 	}
 }
